@@ -1201,7 +1201,7 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 			nbt = nbt.getCompound("Level");
 		}
 		if (nbt == null) return null;
-		String status = nbt.getString("Status");
+		String status = nbt.contains("Status") ? nbt.getString("Status") : nbt.getString("status");	// MC 26.4 renamed it to 'status'
 		int version = orignbt.getInt("DataVersion");
 		boolean lit = nbt.getBoolean("isLightOn");
 		boolean hasLitState = false;
@@ -1413,12 +1413,22 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
                 long[] bdataPacked = nbtbiomes.getLongArray("data");
                 GenericNBTList bpalette = nbtbiomes.getList("palette", 8);
                 GenericBitStorage bdata = null;
-                if (bdataPacked.length > 0) {
+                // MC 26.4+ stores per-block biomes (16x16x16); a 64-entry container never needs 64 longs
+                boolean perBlockBiomes = bdataPacked.length >= 64;
+                if (perBlockBiomes) {
+                    bdata = nbt.makeBitStorage((bdataPacked.length * 64) / 4096, 4096, bdataPacked);
+                }
+                else if (bdataPacked.length > 0) {
                 	int valsPerLong = (64 / bdataPacked.length);
                     bdata = nbt.makeBitStorage((64 + valsPerLong - 1) / valsPerLong, 64, bdataPacked);
                 }
                 for (int j = 0; j < 64; j++) {
-                    int b = bdata != null ? bdata.get(j) : 0;
+                    int idx = j;
+                    if (perBlockBiomes) {   // Sample the center block of each 4x4x4 cell (yzx order)
+                        int bx = ((j & 0x3) << 2) + 2, by = (((j & 0x30) >> 4) << 2) + 2, bz = (((j & 0xC) >> 2) << 2) + 2;
+                        idx = (by << 8) | (bz << 4) | bx;
+                    }
+                    int b = bdata != null ? bdata.get(idx) : 0;
                     sbld.xyzBiome(j & 0x3, (j & 0x30) >> 4, (j & 0xC) >> 2, BiomeMap.byBiomeResourceLocation(bpalette.getString(b)));
                 }
             }
